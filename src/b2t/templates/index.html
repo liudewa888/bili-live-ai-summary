@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t("web_title") }}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <main class="max-w-5xl mx-auto px-6 py-8 space-y-8">
+    <header class="space-y-2">
+      <h1 class="text-3xl font-semibold">{{ t("web_title") }}</h1>
+      <p class="text-sm text-gray-600">{{ t("web_subtitle") }}</p>
+    </header>
+
+    {% if error %}
+    <section class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ error }}
+    </section>
+    {% endif %}
+
+    <section class="rounded-xl border border-gray-200 bg-white p-6 space-y-4">
+      <h2 class="text-lg font-medium">{{ t("web_form_title") }}</h2>
+      <form method="post" action="/transcribe" class="space-y-4">
+        <textarea name="source" rows="4" placeholder="BV1xxxxxxxxx" class="w-full rounded border px-3 py-2">{{ values.source }}</textarea>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <select name="provider" class="rounded border px-3 py-2">
+            <option value="whisper" {% if values.provider == "whisper" %}selected{% endif %}>whisper</option>
+            <option value="sensevoice" {% if values.provider == "sensevoice" %}selected{% endif %}>sensevoice</option>
+            <option value="volcengine" {% if values.provider == "volcengine" %}selected{% endif %}>volcengine</option>
+          </select>
+          <input name="model" value="{{ values.model }}" class="rounded border px-3 py-2">
+        </div>
+        <textarea name="prompt" rows="3" class="w-full rounded border px-3 py-2">{{ values.prompt }}</textarea>
+        <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white">{{ t("web_submit") }}</button>
+      </form>
+    </section>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-medium">{{ t("web_tasks_title") }}</h2>
+        <span class="text-xs text-gray-400" id="tasks-updated"></span>
+      </div>
+      <div class="space-y-3" id="tasks-list">
+        {% for task in tasks %}
+        <div class="rounded-lg border border-gray-200 px-4 py-3">
+          <div class="flex items-center justify-between gap-4">
+            <p class="font-medium truncate">{{ task.source_input }}</p>
+            <span class="text-xs rounded px-2 py-0.5 {% if task.status == 'completed' %}bg-green-100 text-green-700{% elif task.status == 'failed' %}bg-red-100 text-red-700{% elif task.status == 'running' %}bg-indigo-100 text-indigo-700{% else %}bg-gray-100 text-gray-600{% endif %}">{{ task.status }}</span>
+          </div>
+          <div class="mt-2 h-1.5 w-full rounded bg-gray-100 overflow-hidden">
+            <div class="h-full {% if task.status == 'failed' %}bg-red-400{% else %}bg-indigo-500{% endif %}" style="width: {{ (task.progress_percent * 100)|round(0, 'floor')|int }}%"></div>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-sm text-gray-500 gap-4">
+            <span class="truncate">{{ task.current_stage }}{% if task.current_message and task.current_message != task.current_stage %} · {{ task.current_message }}{% endif %}</span>
+            <span>{{ (task.progress_percent * 100)|round(0, 'floor')|int }}%</span>
+          </div>
+          {% if task.error_message %}
+          <p class="mt-1 text-sm text-red-600 break-words">{{ task.error_message }}</p>
+          {% endif %}
+        </div>
+        {% else %}
+        <p class="text-sm text-gray-500" id="tasks-empty">{{ t("web_tasks_empty") }}</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-medium">Videos</h2>
+        <span class="text-sm text-gray-500">{{ videos|length }}</span>
+      </div>
+      <div class="space-y-3">
+        {% for video in videos %}
+        <a href="/videos/{{ video.id }}" class="block rounded-lg border border-gray-200 px-4 py-3 hover:border-indigo-300 hover:bg-indigo-50/40 transition">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="font-medium truncate">{{ video.title }}</p>
+              <p class="text-sm text-gray-500">{{ video.engine }} · {{ video.model }}</p>
+            </div>
+            <div class="text-right text-sm text-gray-500">
+              {% if video.category_name %}
+              <div>{{ video.category_name }}</div>
+              {% endif %}
+              <div>{{ video.created_at }}</div>
+            </div>
+          </div>
+        </a>
+        {% else %}
+        <p class="text-sm text-gray-500">No videos indexed yet.</p>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+  <script>
+    const STATUS_CLASS = {
+      completed: "bg-green-100 text-green-700",
+      failed: "bg-red-100 text-red-700",
+      running: "bg-indigo-100 text-indigo-700",
+      queued: "bg-gray-100 text-gray-600",
+    };
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function renderTask(task) {
+      const pct = Math.floor((task.progress_percent || 0) * 100);
+      const barColor = task.status === "failed" ? "bg-red-400" : "bg-indigo-500";
+      const msg = task.current_message && task.current_message !== task.current_stage ? " · " + task.current_message : "";
+      const err = task.error_message ? `<p class="mt-1 text-sm text-red-600 break-words">${esc(task.error_message)}</p>` : "";
+      const badge = STATUS_CLASS[task.status] || STATUS_CLASS.queued;
+      return `<div class="rounded-lg border border-gray-200 px-4 py-3">
+        <div class="flex items-center justify-between gap-4">
+          <p class="font-medium truncate">${esc(task.source_input)}</p>
+          <span class="text-xs rounded px-2 py-0.5 ${badge}">${esc(task.status)}</span>
+        </div>
+        <div class="mt-2 h-1.5 w-full rounded bg-gray-100 overflow-hidden">
+          <div class="h-full ${barColor}" style="width: ${pct}%"></div>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-sm text-gray-500 gap-4">
+          <span class="truncate">${esc(task.current_stage)}${esc(msg)}</span>
+          <span>${pct}%</span>
+        </div>
+        ${err}
+      </div>`;
+    }
+    async function refreshTasks() {
+      try {
+        const res = await fetch("/api/tasks", { headers: { Accept: "application/json" } });
+        if (!res.ok) return;
+        const data = await res.json();
+        const items = (data.items || []).slice(0, 8);
+        const list = document.getElementById("tasks-list");
+        list.innerHTML = items.length
+          ? items.map(renderTask).join("")
+          : '<p class="text-sm text-gray-500">{{ t("web_tasks_empty") }}</p>';
+        document.getElementById("tasks-updated").textContent = new Date().toLocaleTimeString();
+      } catch (e) { /* 忽略轮询错误 */ }
+    }
+    setInterval(refreshTasks, 4000);
+  </script>
+</body>
+</html>
